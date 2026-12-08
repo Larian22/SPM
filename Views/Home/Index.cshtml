@@ -1,0 +1,228 @@
+﻿@model SPM.Models.AnalysisViewModel
+@using System.Globalization
+@{
+    ViewData["Title"] = "Detector Scris AI – Texte Politice";
+}
+
+<div class="container py-4">
+    <div class="text-center mb-4">
+        <h1 class="display-6 fw-bold">Analizator Texte Politice (AI vs. Uman)</h1>
+        <p class="text-muted">Aliniat cu metodologia corpusului politic românesc (preprocesare verbatim, validare domeniu & clasificare tematică).</p>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
+    }
+
+    @if (!string.IsNullOrEmpty(Model.WarningMessage))
+    {
+        <div class="alert alert-warning" role="alert"><strong>Notă metodologică:</strong> @Model.WarningMessage</div>
+    }
+
+    <div class="row g-4">
+        <!-- Coloana Input -->
+        <div class="col-lg-7">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <form asp-action="Index" method="post" enctype="multipart/form-data" id="analyzeForm">
+                        @Html.AntiForgeryToken()
+
+                        <div class="mb-3">
+                            <label asp-for="InputText" class="form-label fw-semibold">Text politic în limba română</label>
+                            <textarea asp-for="InputText" class="form-control" rows="10"
+                                      placeholder="Lipește aici un comunicat, discurs, articol politic sau editorial (recomandat 78 – 1.569 cuvinte)..."></textarea>
+                        </div>
+
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-6">
+                                <label asp-for="SelectedSourceCategory" class="form-label small fw-semibold">Categorie sursă (opțional)</label>
+                                <select asp-for="SelectedSourceCategory" class="form-select form-select-sm">
+                                    <option value="">-- Nespecificat --</option>
+                                    <option value="presă_politică">Presă politică (presă_politică)</option>
+                                    <option value="opinie_editorial">Opinie & Editorial (opinie_editorial)</option>
+                                    <option value="partid">Partid politic (partid)</option>
+                                    <option value="instituțional">Instituție publică (instituțional)</option>
+                                    <option value="parlamentar">Parlamentar / UE (parlamentar)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label asp-for="SelectedLinguisticStyle" class="form-label small fw-semibold">Stil lingvistic (opțional)</label>
+                                <select asp-for="SelectedLinguisticStyle" class="form-select form-select-sm">
+                                    <option value="">-- Nespecificat --</option>
+                                    <option value="jurnalistic/informativ">Jurnalistic / Informativ</option>
+                                    <option value="programatic/mobilizator">Programatic / Mobilizator</option>
+                                    <option value="argumentativ/polemic">Argumentativ / Polemic</option>
+                                    <option value="formal/birocratic">Formal / Birocratic</option>
+                                    <option value="analitic/eseistic">Analitic / Eseistic</option>
+                                    <option value="formal/instituțional">Formal / Instituțional</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label asp-for="UploadedFile" class="form-label fw-semibold">Sau încarcă un fișier (.txt, .docx, .pdf)</label>
+                            <input asp-for="UploadedFile" type="file" class="form-control" accept=".txt,.docx,.pdf" />
+                            @if (!string.IsNullOrEmpty(Model.SourceFileName))
+                            {
+                                <div class="form-text">Fișier analizat: <strong>@Model.SourceFileName</strong></div>
+                            }
+                        </div>
+
+                        <div class="d-flex gap-2">
+                            <button type="submit" class="btn btn-primary px-4" id="submitBtn">
+                                <span id="btnText">Analizează textul</span>
+                                <span id="btnSpinner" class="spinner-border spinner-border-sm d-none ms-1" role="status"></span>
+                            </button>
+                            <a asp-action="Index" class="btn btn-outline-secondary">Resetează</a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Coloana Rezultate -->
+        <div class="col-lg-5">
+            <div class="card shadow-sm h-100">
+                <div class="card-body d-flex flex-column justify-content-center">
+                    @if (Model.HasResult)
+                    {
+                        var badgeClass = Model.AiPercentage >= 75 ? "bg-danger"
+                                       : Model.AiPercentage >= 40 ? "bg-warning text-dark"
+                                       : "bg-success";
+
+                        <div class="text-center mb-3">
+                            <span class="badge @badgeClass fs-6 px-3 py-2">@Model.Verdict</span>
+                        </div>
+
+                        <div style="max-width: 220px; margin: 0 auto;">
+                            <canvas id="resultChart"></canvas>
+                        </div>
+
+                        <div class="mt-3">
+                            <div class="d-flex justify-content-between small fw-semibold mb-1">
+                                <span class="text-danger">Generat de AI: @Model.AiPercentage.ToString("0.00")%</span>
+                                <span class="text-success">Scris de om: @Model.HumanPercentage.ToString("0.00")%</span>
+                            </div>
+                            <div class="progress" style="height: 20px;">
+                                <div class="progress-bar bg-danger" style="width: @Model.AiPercentage.ToString(CultureInfo.InvariantCulture)%"></div>
+                                <div class="progress-bar bg-success" style="width: @Model.HumanPercentage.ToString(CultureInfo.InvariantCulture)%"></div>
+                            </div>
+                        </div>
+
+                        <hr class="my-3" />
+
+                        <!-- Verificare Metodologie Corpus -->
+                        <div class="small mb-3">
+                            <div class="fw-semibold mb-2">Aliniere metodologie corpus:</div>
+                            <div class="d-flex flex-wrap gap-1 mb-2">
+                                <span class="badge @(Model.IsRomanianValid ? "bg-success-subtle text-success border border-success" : "bg-warning-subtle text-dark border border-warning")">
+                                    @(Model.IsRomanianValid ? "✓" : "!") Limbă română
+                                </span>
+                                <span class="badge @(Model.IsPoliticalDomain ? "bg-success-subtle text-success border border-success" : "bg-warning-subtle text-dark border border-warning")">
+                                    @(Model.IsPoliticalDomain ? "✓" : "!") Domeniu politic (@Model.PoliticalKeywordHits termeni)
+                                </span>
+                                <span class="badge @(Model.IsWithinCorpusLength ? "bg-success-subtle text-success border border-success" : "bg-warning-subtle text-dark border border-warning")">
+                                    @(Model.IsWithinCorpusLength ? "✓" : "!") Lungime 78–1.569 cuv.
+                                </span>
+                            </div>
+                            <div>
+                                <span class="text-muted">Temă detectată:</span>
+                                <strong>@Model.DetectedTopicDisplay</strong>
+                                <code class="ms-1">@Model.DetectedTopicLabel</code>
+                            </div>
+                        </div>
+
+                        <div class="row text-center small border-top pt-2">
+                            <div class="col-3">
+                                <div class="text-muted">Cuvinte</div>
+                                <div class="fw-bold">@Model.WordCount</div>
+                            </div>
+                            <div class="col-3">
+                                <div class="text-muted">Propoziții</div>
+                                <div class="fw-bold">@Model.SentenceCount</div>
+                            </div>
+                            <div class="col-3">
+                                <div class="text-muted">Paragrafe</div>
+                                <div class="fw-bold">@Model.ParagraphCount</div>
+                            </div>
+                            <div class="col-3">
+                                <div class="text-muted">Segmente</div>
+                                <div class="fw-bold">@Model.ChunksAnalyzed</div>
+                            </div>
+                        </div>
+
+                        <!-- Export CSV (UTF-8 cu BOM) -->
+                        <form asp-action="ExportCsv" method="post" class="mt-3 text-center">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" asp-for="SelectedSourceCategory" />
+                            <input type="hidden" asp-for="SelectedLinguisticStyle" />
+                            <input type="hidden" asp-for="DetectedTopicLabel" />
+                            <input type="hidden" asp-for="WordCount" />
+                            <input type="hidden" asp-for="ParagraphCount" />
+                            <input type="hidden" asp-for="IsRomanianValid" />
+                            <input type="hidden" asp-for="IsPoliticalDomain" />
+                            <input type="hidden" asp-for="AiPercentage" />
+                            <input type="hidden" asp-for="HumanPercentage" />
+                            <input type="hidden" asp-for="Verdict" />
+                            <input type="hidden" asp-for="ModelName" />
+                            <input type="hidden" asp-for="CleanedText" />
+                            <button type="submit" class="btn btn-sm btn-outline-primary w-100">
+                                Descarcă rezultat CSV (UTF-8 BOM)
+                            </button>
+                        </form>
+
+                        <div class="text-muted small text-center mt-2">
+                            Model: <code>@Model.ModelName</code>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="text-center text-muted py-5">
+                            <h5>Rezultatul analizei</h5>
+                            <p class="mb-0">Introdu un text politic în română sau încarcă un document pentru a vedea scorul AI vs. Uman, tema detectată și verificarea metodologică.</p>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        document.getElementById('analyzeForm').addEventListener('submit', function() {
+            document.getElementById('submitBtn').disabled = true;
+            document.getElementById('btnText').textContent = 'Se analizează...';
+            document.getElementById('btnSpinner').classList.remove('d-none');
+        });
+    </script>
+
+    @if (Model.HasResult)
+    {
+        <script>
+            const ctx = document.getElementById('resultChart');
+            new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['AI (%)', 'Uman (%)'],
+                    datasets: [{
+                        data: [
+                                        @Model.AiPercentage.ToString(CultureInfo.InvariantCulture),
+                            @Model.HumanPercentage.ToString(CultureInfo.InvariantCulture)
+                        ],
+                        backgroundColor: ['#dc3545', '#198754'],
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    cutout: '65%',
+                    plugins: {
+                        legend: { position: 'bottom' }
+                    }
+                }
+            });
+        </script>
+    }
+}
